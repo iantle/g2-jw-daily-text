@@ -12,7 +12,7 @@ const API_URL = import.meta.env.DEV
 	? '/api/daily'
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
-const APP_VERSION = '0.1.1'
+const APP_VERSION = '0.1.2'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const MAX_G2_TEXT_BYTES = 950
@@ -136,6 +136,8 @@ const appVersion = document.querySelector<HTMLSpanElement>('#app-version')
 
 let bridgeInstance: Awaited<ReturnType<typeof waitForEvenAppBridge>> | null = null
 let unsubscribeEvenHubEvent: (() => void) | null = null
+let activeLoadId = 0
+let activeFetchController: AbortController | null = null
 
 function isLanguageCode(value: string | null): value is LanguageCode {
 	return value === 'en' || value === 'fi' || value === 'ru'
@@ -147,8 +149,43 @@ function getStoredLanguage(): LanguageCode {
 	return isLanguageCode(storedLanguage) ? storedLanguage : 'en'
 }
 
-function storeLanguage(language: LanguageCode) {
+async function getBridge() {
+	if (bridgeInstance) {
+		return bridgeInstance
+	}
+
+	const bridge = await waitForEvenAppBridge()
+	bridgeInstance = bridge
+	return bridge
+}
+
+async function getPersistedLanguage() {
+	const localLanguage = getStoredLanguage()
+
+	try {
+		const bridge = await getBridge()
+		const bridgeLanguage = await bridge.getLocalStorage(LANGUAGE_STORAGE_KEY)
+
+		if (isLanguageCode(bridgeLanguage)) {
+			window.localStorage.setItem(LANGUAGE_STORAGE_KEY, bridgeLanguage)
+			return bridgeLanguage
+		}
+	} catch (error) {
+		console.warn('Could not read Even App language storage:', error)
+	}
+
+	return localLanguage
+}
+
+async function storeLanguage(language: LanguageCode) {
 	window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language)
+
+	try {
+		const bridge = await getBridge()
+		await bridge.setLocalStorage(LANGUAGE_STORAGE_KEY, language)
+	} catch (error) {
+		console.warn('Could not persist language in Even App storage:', error)
+	}
 }
 
 function getApiUrl(language: LanguageCode) {
@@ -230,10 +267,10 @@ function truncateUtf8(text: string, maxBytes: number) {
 	return result
 }
 
-function formatDailyText(data: DailyJson) {
-	const date = normalizeValue(data.date, t().noDate)
-	const title = normalizeValue(data.title, t().noTitle)
-	const body = normalizeValue(data.body, t().noContent)
+function formatDailyText(data: DailyJson, language: LanguageCode) {
+	const date = normalizeValue(data.date, t(language).noDate)
+	const title = normalizeValue(data.title, t(language).noTitle)
+	const body = normalizeValue(data.body, t(language).noContent)
 
 	return `${date}\n\n${title}\n\n${body}`
 }
@@ -319,7 +356,7 @@ function wrapText(text: string) {
 	return lines
 }
 
-function splitIntoPageBodies(text: string) {
+function splitIntoPageBodies(text: string, language: LanguageCode) {
 	const pages: string[] = []
 	let currentLines: string[] = []
 
@@ -357,13 +394,13 @@ function splitIntoPageBodies(text: string) {
 
 	pushCurrentPage()
 
-	return pages.length > 0 ? pages : ['Ei sisaltoa']
+	return pages.length > 0 ? pages : [t(language).noContent]
 }
 
-function paginateText(text: string) {
-	const bodies = splitIntoPageBodies(text)
+function paginateText(text: string, language: LanguageCode) {
+	const bodies = splitIntoPageBodies(text, language)
 	const lastBody = bodies[bodies.length - 1]
-	const lastBodyWithSource = `${lastBody}\n\n${t().source}`
+	const lastBodyWithSource = `${lastBody}\n\n${t(language).source}`
 
 	if (
 		wrapText(lastBodyWithSource).length <= MAX_PAGE_BODY_LINES &&
@@ -371,20 +408,21 @@ function paginateText(text: string) {
 	) {
 		bodies[bodies.length - 1] = lastBodyWithSource
 	} else {
-		bodies.push(t().source)
+		bodies.push(t(language).source)
 	}
 
 	return bodies.map((body, index) =>
 		truncateUtf8(
-			`${t().page} ${index + 1}/${bodies.length}\n\n${body}`,
+			`${t(language).page} ${index + 1}/${bodies.length}\n\n${body}`,
 			MAX_G2_TEXT_BYTES,
 		),
 	)
 }
 
-async function fetchDailyText(language: LanguageCode) {
+async function fetchDailyText(language: LanguageCode, signal?: AbortSignal) {
 	const response = await fetch(getApiUrl(language), {
 		method: 'GET',
+		signal,
 		headers: {
 			Accept: 'application/json',
 		},
@@ -395,7 +433,7 @@ async function fetchDailyText(language: LanguageCode) {
 	}
 
 	const data = (await response.json()) as DailyJson
-	return formatDailyText(data)
+	return formatDailyText(data, language)
 }
 
 function createMainTextContainer(content: string) {
@@ -421,8 +459,7 @@ async function createTextPage(initialContent: string) {
 	}
 
 	appendPreviewLine(t().bridgeWaiting)
-	const bridge = await waitForEvenAppBridge()
-	bridgeInstance = bridge
+	const bridge = await getBridge()
 	appendPreviewLine(t().bridgeReady)
 
 	const mainText = createMainTextContainer(initialContent)
@@ -695,30 +732,59 @@ async function setupPagination(
 }
 
 async function loadDaily(language: LanguageCode) {
+	const loadId = activeLoadId + 1
+	activeLoadId = loadId
+	activeFetchController?.abort()
+	const fetchController = new AbortController()
+	activeFetchController = fetchController
+
 	updateUiLanguage(language)
 	const loadingText = `${t(language).loading} (${t(language).languageNames[language]})`
 	showPreview(loadingText)
-	storeLanguage(language)
+	void storeLanguage(language)
 
 	try {
-		const dailyText = await fetchDailyText(language)
-		const pages = paginateText(dailyText)
+		const dailyText = await fetchDailyText(language, fetchController.signal)
+
+		if (loadId !== activeLoadId) {
+			return
+		}
+
+		const pages = paginateText(dailyText, language)
 		showPreview(pages[0])
 		const bridge = await createTextPage(pages[0])
+
+		if (loadId !== activeLoadId) {
+			return
+		}
+
 		await setupPagination(bridge, pages)
 	} catch (error) {
+		if (error instanceof DOMException && error.name === 'AbortError') {
+			return
+		}
+
+		if (loadId !== activeLoadId) {
+			return
+		}
+
 		const message =
 			error instanceof Error ? error.message : t(language).unknownError
 		const errorText = `${t(language).fetchFailed}\n\n${message}`
-		const pages = paginateText(errorText)
+		const pages = paginateText(errorText, language)
 		showPreview(pages[0])
 		const bridge = await createTextPage(pages[0])
+
+		if (loadId !== activeLoadId) {
+			return
+		}
+
 		await setupPagination(bridge, pages)
 	}
 }
 
 async function main() {
-	const selectedLanguage = getStoredLanguage()
+	const selectedLanguage = await getPersistedLanguage()
 	updateUiLanguage(selectedLanguage)
 
 	if (languageSelect) {
