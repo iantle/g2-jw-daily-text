@@ -13,13 +13,15 @@ const API_URL = import.meta.env.DEV
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
 const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
-const APP_VERSION = '0.1.4'
+const APP_VERSION = '0.1.10'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const MAX_G2_TEXT_BYTES = 950
 const MAX_PAGE_BODY_BYTES = 820
 const MAX_PAGE_BODY_LINES = 7
 const MAX_LINE_CHARS = 50
+const NAVIGATION_COOLDOWN_MS = 650
+const TAP_COMMIT_DELAY_MS = 280
 
 type DailyJson = {
 	date?: string
@@ -434,7 +436,7 @@ function paginateText(text: string, language: LanguageCode) {
 
 	return bodies.map((body, index) =>
 		truncateUtf8(
-			`${t(language).page} ${index + 1}/${bodies.length}\n\n${body}`,
+			`${t(language).page} ${index + 1}/${bodies.length}  v${APP_VERSION}\n\n${body}`,
 			MAX_G2_TEXT_BYTES,
 		),
 	)
@@ -652,21 +654,12 @@ function isEventType(eventType: unknown, expected: OsEventTypeList) {
 				normalized === 'SCROLL_BOTTOM' ||
 				normalized === 'SCROLL_BOTTOM_EVENT'
 			)
-		case OsEventTypeList.FOREGROUND_ENTER_EVENT:
-			return (
-				normalized === 'FOREGROUND_ENTER' ||
-				normalized === 'FOREGROUND_ENTER_EVENT'
-			)
 		default:
 			return false
 	}
 }
 
-function isUntypedTextInteraction(event: unknown, eventType: unknown) {
-	if (eventType !== undefined && eventType !== null) {
-		return false
-	}
-
+function getRawEventKind(event: unknown) {
 	const eventRecord = event as {
 		textEvent?: unknown
 		listEvent?: unknown
@@ -676,17 +669,66 @@ function isUntypedTextInteraction(event: unknown, eventType: unknown) {
 
 	const rawType = String(eventRecord.jsonData?.type ?? '').toLowerCase()
 
+	if (eventRecord.textEvent !== undefined || rawType === 'textevent' || rawType === 'text_event') {
+		return 'text'
+	}
+
+	if (eventRecord.listEvent !== undefined || rawType === 'listevent' || rawType === 'list_event') {
+		return 'list'
+	}
+
+	if (eventRecord.sysEvent !== undefined || rawType === 'sysevent' || rawType === 'sys_event') {
+		return 'system'
+	}
+
+	return 'unknown'
+}
+
+type NavigationDirection = 'forward' | 'back'
+type NavigationCommand =
+	| { direction: NavigationDirection; delayed: boolean }
+	| { direction: 'none'; delayed: false }
+
+function isUntypedInteraction(event: unknown, eventType: unknown) {
 	return (
-		eventRecord.sysEvent !== undefined ||
-		eventRecord.textEvent !== undefined ||
-		eventRecord.listEvent !== undefined ||
-		rawType === 'textevent' ||
-		rawType === 'text_event' ||
-		rawType === 'listevent' ||
-		rawType === 'list_event' ||
-		rawType === 'sysevent' ||
-		rawType === 'sys_event'
+		(eventType === undefined || eventType === null) &&
+		getRawEventKind(event) !== 'unknown'
 	)
+}
+
+function getNavigationCommand(event: unknown): NavigationCommand {
+	const eventType = getEventType(event)
+
+	if (
+		isEventType(eventType, OsEventTypeList.DOUBLE_CLICK_EVENT) ||
+		isEventType(eventType, OsEventTypeList.SCROLL_TOP_EVENT)
+	) {
+		return { direction: 'back', delayed: false }
+	}
+
+	if (
+		isEventType(eventType, OsEventTypeList.FOREGROUND_ENTER_EVENT) ||
+		isEventType(eventType, OsEventTypeList.FOREGROUND_EXIT_EVENT) ||
+		isEventType(eventType, OsEventTypeList.SYSTEM_EXIT_EVENT) ||
+		isEventType(eventType, OsEventTypeList.ABNORMAL_EXIT_EVENT)
+	) {
+		return { direction: 'none', delayed: false }
+	}
+
+	if (
+		isEventType(eventType, OsEventTypeList.SCROLL_BOTTOM_EVENT)
+	) {
+		return { direction: 'forward', delayed: false }
+	}
+
+	if (
+		isEventType(eventType, OsEventTypeList.CLICK_EVENT) ||
+		isUntypedInteraction(event, eventType)
+	) {
+		return { direction: 'forward', delayed: true }
+	}
+
+	return { direction: 'none', delayed: false }
 }
 
 async function setupPagination(
@@ -694,17 +736,19 @@ async function setupPagination(
 	pages: string[],
 ) {
 	let pageIndex = 0
-	let singleClickTimer: number | null = null
+	let pendingTapTimer: number | null = null
+	let isNavigating = false
+	let navigationLockedUntil = 0
 
 	if (unsubscribeEvenHubEvent) {
 		unsubscribeEvenHubEvent()
 		unsubscribeEvenHubEvent = null
 	}
 
-	const clearSingleClickTimer = () => {
-		if (singleClickTimer !== null) {
-			window.clearTimeout(singleClickTimer)
-			singleClickTimer = null
+	const clearPendingTap = () => {
+		if (pendingTapTimer !== null) {
+			window.clearTimeout(pendingTapTimer)
+			pendingTapTimer = null
 		}
 	}
 
@@ -720,38 +764,75 @@ async function setupPagination(
 		await rebuildGlassesPage(bridge, pages[pageIndex])
 	}
 
-	unsubscribeEvenHubEvent = bridge.onEvenHubEvent((event) => {
-		const eventType = getEventType(event)
-
-		console.log('EvenHub event:', event)
-
-		if (
-			isEventType(eventType, OsEventTypeList.DOUBLE_CLICK_EVENT) ||
-			isEventType(eventType, OsEventTypeList.SCROLL_TOP_EVENT)
-		) {
-			clearSingleClickTimer()
-
-			if (pageIndex === 0) {
-				void bridge.shutDownPageContainer(1)
-				return
-			}
-
-			void showPage(pageIndex - 1)
+	const commitNavigation = async (direction: NavigationDirection) => {
+		if (isNavigating) {
 			return
 		}
 
-		if (
-			isEventType(eventType, OsEventTypeList.CLICK_EVENT) ||
-			isEventType(eventType, OsEventTypeList.FOREGROUND_ENTER_EVENT) ||
-			isEventType(eventType, OsEventTypeList.SCROLL_BOTTOM_EVENT) ||
-			isUntypedTextInteraction(event, eventType)
-		) {
-			clearSingleClickTimer()
-			singleClickTimer = window.setTimeout(() => {
-				singleClickTimer = null
-				void showPage(pageIndex + 1)
-			}, 260)
+		isNavigating = true
+		navigationLockedUntil = Date.now() + NAVIGATION_COOLDOWN_MS
+
+		try {
+			if (direction === 'back') {
+				if (pageIndex === 0) {
+					await bridge.shutDownPageContainer(1)
+					return
+				}
+
+				await showPage(pageIndex - 1)
+				return
+			}
+
+			await showPage(pageIndex + 1)
+		} finally {
+			isNavigating = false
+			navigationLockedUntil = Date.now() + NAVIGATION_COOLDOWN_MS
 		}
+	}
+
+	unsubscribeEvenHubEvent = bridge.onEvenHubEvent((event) => {
+		const now = Date.now()
+		const command = getNavigationCommand(event)
+
+		console.log(
+			'EvenHub event:',
+			event,
+			'kind:',
+			getRawEventKind(event),
+			'command:',
+			command,
+		)
+
+		if (
+			command.direction === 'none' ||
+			isNavigating ||
+			(now < navigationLockedUntil &&
+				!(command.direction === 'back' && pendingTapTimer !== null))
+		) {
+			return
+		}
+
+		if (command.direction === 'back') {
+			clearPendingTap()
+			navigationLockedUntil = Date.now() + NAVIGATION_COOLDOWN_MS
+			void commitNavigation('back')
+			return
+		}
+
+		clearPendingTap()
+
+		if (!command.delayed) {
+			navigationLockedUntil = now + NAVIGATION_COOLDOWN_MS
+			void commitNavigation('forward')
+			return
+		}
+
+		navigationLockedUntil =
+			now + TAP_COMMIT_DELAY_MS + NAVIGATION_COOLDOWN_MS
+		pendingTapTimer = window.setTimeout(() => {
+			pendingTapTimer = null
+			void commitNavigation('forward')
+		}, TAP_COMMIT_DELAY_MS)
 	})
 
 	appendPreviewLine(`${t().pageCount}: ${pages.length}`)
