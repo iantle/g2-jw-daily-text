@@ -12,7 +12,8 @@ const API_URL = import.meta.env.DEV
 	? '/api/daily'
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
-const APP_VERSION = '0.1.2'
+const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
+const APP_VERSION = '0.1.4'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const MAX_G2_TEXT_BYTES = 950
@@ -133,8 +134,10 @@ const appTitle = document.querySelector<HTMLHeadingElement>('#app-title')
 const languageLabel = document.querySelector<HTMLSpanElement>('#language-label')
 const sourceLink = document.querySelector<HTMLAnchorElement>('#source-link')
 const appVersion = document.querySelector<HTMLSpanElement>('#app-version')
+const appVersionTop = document.querySelector<HTMLDivElement>('#app-version-top')
 
 let bridgeInstance: Awaited<ReturnType<typeof waitForEvenAppBridge>> | null = null
+let glassesPageCreated = false
 let unsubscribeEvenHubEvent: (() => void) | null = null
 let activeLoadId = 0
 let activeFetchController: AbortController | null = null
@@ -144,7 +147,9 @@ function isLanguageCode(value: string | null): value is LanguageCode {
 }
 
 function getStoredLanguage(): LanguageCode {
-	const storedLanguage = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)
+	const storedLanguage =
+		window.localStorage.getItem(LANGUAGE_STORAGE_KEY) ??
+		window.localStorage.getItem(LEGACY_LANGUAGE_STORAGE_KEY)
 
 	return isLanguageCode(storedLanguage) ? storedLanguage : 'en'
 }
@@ -164,11 +169,19 @@ async function getPersistedLanguage() {
 
 	try {
 		const bridge = await getBridge()
-		const bridgeLanguage = await bridge.getLocalStorage(LANGUAGE_STORAGE_KEY)
 
-		if (isLanguageCode(bridgeLanguage)) {
-			window.localStorage.setItem(LANGUAGE_STORAGE_KEY, bridgeLanguage)
-			return bridgeLanguage
+		for (let attempt = 0; attempt < 5; attempt += 1) {
+			const bridgeLanguage =
+				(await bridge.getLocalStorage(LANGUAGE_STORAGE_KEY)) ||
+				(await bridge.getLocalStorage(LEGACY_LANGUAGE_STORAGE_KEY))
+
+			if (isLanguageCode(bridgeLanguage)) {
+				window.localStorage.setItem(LANGUAGE_STORAGE_KEY, bridgeLanguage)
+				window.localStorage.setItem(LEGACY_LANGUAGE_STORAGE_KEY, bridgeLanguage)
+				return bridgeLanguage
+			}
+
+			await new Promise((resolve) => window.setTimeout(resolve, 150))
 		}
 	} catch (error) {
 		console.warn('Could not read Even App language storage:', error)
@@ -179,10 +192,14 @@ async function getPersistedLanguage() {
 
 async function storeLanguage(language: LanguageCode) {
 	window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language)
+	window.localStorage.setItem(LEGACY_LANGUAGE_STORAGE_KEY, language)
 
 	try {
 		const bridge = await getBridge()
-		await bridge.setLocalStorage(LANGUAGE_STORAGE_KEY, language)
+		await Promise.all([
+			bridge.setLocalStorage(LANGUAGE_STORAGE_KEY, language),
+			bridge.setLocalStorage(LEGACY_LANGUAGE_STORAGE_KEY, language),
+		])
 	} catch (error) {
 		console.warn('Could not persist language in Even App storage:', error)
 	}
@@ -224,6 +241,10 @@ function updateUiLanguage(language: LanguageCode) {
 
 	if (appVersion) {
 		appVersion.textContent = `v${APP_VERSION}`
+	}
+
+	if (appVersionTop) {
+		appVersionTop.textContent = `v${APP_VERSION}`
 	}
 }
 
@@ -453,13 +474,14 @@ function createMainTextContainer(content: string) {
 }
 
 async function createTextPage(initialContent: string) {
-	if (bridgeInstance) {
-		await rebuildGlassesPage(bridgeInstance, initialContent)
-		return bridgeInstance
+	const bridge = await getBridge()
+
+	if (glassesPageCreated) {
+		await rebuildGlassesPage(bridge, initialContent)
+		return bridge
 	}
 
 	appendPreviewLine(t().bridgeWaiting)
-	const bridge = await getBridge()
 	appendPreviewLine(t().bridgeReady)
 
 	const mainText = createMainTextContainer(initialContent)
@@ -484,6 +506,10 @@ async function createTextPage(initialContent: string) {
 		appendPreviewLine(
 			`${t().pageRebuild}: ${rebuilt ? t().success : t().failed}`,
 		)
+
+		glassesPageCreated = rebuilt
+	} else {
+		glassesPageCreated = true
 	}
 
 	return bridge
@@ -731,7 +757,7 @@ async function setupPagination(
 	appendPreviewLine(`${t().pageCount}: ${pages.length}`)
 }
 
-async function loadDaily(language: LanguageCode) {
+async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 	const loadId = activeLoadId + 1
 	activeLoadId = loadId
 	activeFetchController?.abort()
@@ -741,7 +767,10 @@ async function loadDaily(language: LanguageCode) {
 	updateUiLanguage(language)
 	const loadingText = `${t(language).loading} (${t(language).languageNames[language]})`
 	showPreview(loadingText)
-	void storeLanguage(language)
+
+	if (shouldPersistLanguage) {
+		await storeLanguage(language)
+	}
 
 	try {
 		const dailyText = await fetchDailyText(language, fetchController.signal)
@@ -791,12 +820,12 @@ async function main() {
 		languageSelect.value = selectedLanguage
 		languageSelect.addEventListener('change', () => {
 			if (isLanguageCode(languageSelect.value)) {
-				void loadDaily(languageSelect.value)
+				void loadDaily(languageSelect.value, true)
 			}
 		})
 	}
 
-	await loadDaily(selectedLanguage)
+	await loadDaily(selectedLanguage, false)
 }
 
 main().catch((error) => {

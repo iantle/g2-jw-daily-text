@@ -19,9 +19,15 @@ main {
 }
 
 h1 {
-  margin: 0 0 16px;
+  margin: 0 0 4px;
   font-size: 24px;
   font-weight: 650;
+}
+
+.app-meta {
+  margin: 0 0 16px;
+  color: #728078;
+  font-size: 12px;
 }
 
 .language-picker {
