@@ -1,5 +1,7 @@
 import {
 	CreateStartUpPageContainer,
+	ListContainerProperty,
+	ListItemContainerProperty,
 	OsEventTypeList,
 	RebuildPageContainer,
 	TextContainerProperty,
@@ -13,15 +15,15 @@ const API_URL = import.meta.env.DEV
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
 const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
-const APP_VERSION = '0.2.0'
+const APP_VERSION = '0.2.1'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
+const LANGUAGE_MENU_NAME = 'lang-menu'
 const MAX_G2_TEXT_BYTES = 950
 const MAX_PAGE_BODY_BYTES = 820
 const MAX_PAGE_BODY_LINES = 7
 const MAX_LINE_CHARS = 50
 const NAVIGATION_COOLDOWN_MS = 650
-const TAP_COMMIT_DELAY_MS = 280
 
 type DailyJson = {
 	date?: string
@@ -30,6 +32,7 @@ type DailyJson = {
 }
 
 type LanguageCode = 'en' | 'fi' | 'ru'
+const LANGUAGE_CODES: LanguageCode[] = ['en', 'fi', 'ru']
 
 const UI_TEXT: Record<LanguageCode, {
 	appTitle: string
@@ -229,6 +232,8 @@ function updateUiLanguage(language: LanguageCode) {
 	}
 
 	if (languageSelect) {
+		languageSelect.value = language
+
 		for (const option of Array.from(languageSelect.options)) {
 			if (isLanguageCode(option.value)) {
 				option.textContent = t(language).languageNames[option.value]
@@ -475,6 +480,27 @@ function createMainTextContainer(content: string) {
 	})
 }
 
+function createLanguageMenuContainer(language: LanguageCode) {
+	return new ListContainerProperty({
+		xPosition: 0,
+		yPosition: 0,
+		width: 576,
+		height: 288,
+		borderWidth: 0,
+		borderColor: 5,
+		paddingLength: 2,
+		containerID: CONTAINER_ID,
+		containerName: LANGUAGE_MENU_NAME,
+		itemContainer: new ListItemContainerProperty({
+			itemCount: LANGUAGE_CODES.length,
+			itemWidth: 0,
+			isItemSelectBorderEn: 1,
+			itemName: LANGUAGE_CODES.map((code) => t(language).languageNames[code]),
+		}),
+		isEventCapture: 1,
+	})
+}
+
 async function createTextPage(initialContent: string) {
 	const bridge = await getBridge()
 
@@ -552,6 +578,20 @@ async function rebuildGlassesPage(
 	}
 }
 
+async function rebuildLanguageMenuPage(
+	bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>,
+	language: LanguageCode,
+) {
+	const rebuilt = await bridge.rebuildPageContainer(
+		new RebuildPageContainer({
+			containerTotalNum: 1,
+			listObject: [createLanguageMenuContainer(language)],
+		}),
+	)
+
+	appendPreviewLine(`${t().pageRebuildAction}: ${rebuilt ? t().success : t().failed}`)
+}
+
 function getEventType(event: unknown) {
 	const eventRecord = event as {
 		eventType?: unknown
@@ -603,6 +643,47 @@ function findEventType(value: unknown): unknown {
 
 	for (const childValue of Object.values(record)) {
 		const found = findEventType(childValue)
+
+		if (found !== undefined) {
+			return found
+		}
+	}
+
+	return undefined
+}
+
+function normalizeEventKey(key: string) {
+	return key.replace(/_/g, '').toLowerCase()
+}
+
+function findEventValue(value: unknown, wantedKey: string): unknown {
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const found = findEventValue(item, wantedKey)
+
+			if (found !== undefined) {
+				return found
+			}
+		}
+
+		return undefined
+	}
+
+	if (value === null || typeof value !== 'object') {
+		return undefined
+	}
+
+	const record = value as Record<string, unknown>
+	const normalizedWantedKey = normalizeEventKey(wantedKey)
+
+	for (const [key, childValue] of Object.entries(record)) {
+		if (normalizeEventKey(key) === normalizedWantedKey) {
+			return childValue
+		}
+	}
+
+	for (const childValue of Object.values(record)) {
+		const found = findEventValue(childValue, wantedKey)
 
 		if (found !== undefined) {
 			return found
@@ -684,11 +765,6 @@ function getRawEventKind(event: unknown) {
 	return 'unknown'
 }
 
-type NavigationDirection = 'forward' | 'back'
-type NavigationCommand =
-	| { direction: NavigationDirection; delayed: boolean }
-	| { direction: 'none'; delayed: false }
-
 function isUntypedInteraction(event: unknown, eventType: unknown) {
 	return (
 		(eventType === undefined || eventType === null) &&
@@ -696,60 +772,140 @@ function isUntypedInteraction(event: unknown, eventType: unknown) {
 	)
 }
 
-function getNavigationCommand(event: unknown): NavigationCommand {
-	const eventType = getEventType(event)
+type GlassesView = 'text' | 'language-menu'
+type GlassesCommand =
+	| 'open-language-menu'
+	| 'select-language'
+	| 'exit'
+	| 'page-forward'
+	| 'page-back'
+	| 'none'
 
-	if (
-		isEventType(eventType, OsEventTypeList.DOUBLE_CLICK_EVENT) ||
-		isEventType(eventType, OsEventTypeList.SCROLL_TOP_EVENT)
-	) {
-		return { direction: 'back', delayed: false }
-	}
-
-	if (
+function isLifecycleEvent(eventType: unknown) {
+	return (
 		isEventType(eventType, OsEventTypeList.FOREGROUND_ENTER_EVENT) ||
 		isEventType(eventType, OsEventTypeList.FOREGROUND_EXIT_EVENT) ||
 		isEventType(eventType, OsEventTypeList.SYSTEM_EXIT_EVENT) ||
 		isEventType(eventType, OsEventTypeList.ABNORMAL_EXIT_EVENT)
-	) {
-		return { direction: 'none', delayed: false }
-	}
+	)
+}
 
-	if (
-		isEventType(eventType, OsEventTypeList.SCROLL_BOTTOM_EVENT)
-	) {
-		return { direction: 'forward', delayed: false }
-	}
-
-	if (
+function isTapEvent(event: unknown, eventType: unknown) {
+	return (
 		isEventType(eventType, OsEventTypeList.CLICK_EVENT) ||
 		isUntypedInteraction(event, eventType)
-	) {
-		return { direction: 'forward', delayed: true }
+	)
+}
+
+function getGlassesCommand(event: unknown, view: GlassesView): GlassesCommand {
+	const eventType = getEventType(event)
+
+	if (isEventType(eventType, OsEventTypeList.DOUBLE_CLICK_EVENT)) {
+		return 'exit'
 	}
 
-	return { direction: 'none', delayed: false }
+	if (isLifecycleEvent(eventType)) {
+		return 'none'
+	}
+
+	if (view === 'language-menu') {
+		return isTapEvent(event, eventType)
+			? 'select-language'
+			: 'none'
+	}
+
+	if (isEventType(eventType, OsEventTypeList.SCROLL_BOTTOM_EVENT)) {
+		return 'page-forward'
+	}
+
+	if (isEventType(eventType, OsEventTypeList.SCROLL_TOP_EVENT)) {
+		return 'page-back'
+	}
+
+	if (isTapEvent(event, eventType)) {
+		return 'open-language-menu'
+	}
+
+	return 'none'
+}
+
+function getLanguageFromListEvent(event: unknown, language: LanguageCode) {
+	const eventRecord = event as {
+		listEvent?: {
+			currentSelectItemIndex?: unknown
+			currentSelectItemName?: unknown
+		}
+		jsonData?: Record<string, unknown>
+	}
+
+	const selectedName =
+		eventRecord.listEvent?.currentSelectItemName ??
+		eventRecord.jsonData?.currentSelectItemName ??
+		eventRecord.jsonData?.CurrentSelect_ItemName ??
+		findEventValue(event, 'currentSelectItemName')
+
+	if (typeof selectedName === 'string') {
+		const normalizedSelectedName = selectedName.trim().toLowerCase()
+		const selectedCode = LANGUAGE_CODES.find(
+			(code) => (
+				t(language).languageNames[code].trim().toLowerCase() ===
+				normalizedSelectedName
+			),
+		)
+
+		if (selectedCode) {
+			return selectedCode
+		}
+
+		for (const uiLanguage of LANGUAGE_CODES) {
+			const selectedCodeFromAnyLanguage = LANGUAGE_CODES.find(
+				(code) => (
+					t(uiLanguage).languageNames[code].trim().toLowerCase() ===
+					normalizedSelectedName
+				),
+			)
+
+			if (selectedCodeFromAnyLanguage) {
+				return selectedCodeFromAnyLanguage
+			}
+		}
+	}
+
+	const rawIndex =
+		eventRecord.listEvent?.currentSelectItemIndex ??
+		eventRecord.jsonData?.currentSelectItemIndex ??
+		eventRecord.jsonData?.CurrentSelect_ItemIndex ??
+		findEventValue(event, 'currentSelectItemIndex')
+	const numericIndex = Number(rawIndex)
+
+	if (!Number.isFinite(numericIndex)) {
+		return LANGUAGE_CODES[0]
+	}
+
+	if (numericIndex === 0) {
+		return LANGUAGE_CODES[0]
+	}
+
+	return LANGUAGE_CODES[numericIndex] ?? LANGUAGE_CODES[numericIndex - 1] ?? null
+}
+
+function getLoadingText(language: LanguageCode) {
+	return `${t(language).loading} (${t(language).languageNames[language]})`
 }
 
 async function setupPagination(
 	bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>,
 	pages: string[],
+	language: LanguageCode,
 ) {
 	let pageIndex = 0
-	let pendingTapTimer: number | null = null
+	let currentView: GlassesView = 'text'
 	let isNavigating = false
 	let navigationLockedUntil = 0
 
 	if (unsubscribeEvenHubEvent) {
 		unsubscribeEvenHubEvent()
 		unsubscribeEvenHubEvent = null
-	}
-
-	const clearPendingTap = () => {
-		if (pendingTapTimer !== null) {
-			window.clearTimeout(pendingTapTimer)
-			pendingTapTimer = null
-		}
 	}
 
 	const showPage = async (nextPageIndex: number) => {
@@ -760,11 +916,12 @@ async function setupPagination(
 		}
 
 		pageIndex = boundedIndex
+		currentView = 'text'
 		showPreview(pages[pageIndex])
 		await rebuildGlassesPage(bridge, pages[pageIndex])
 	}
 
-	const commitNavigation = async (direction: NavigationDirection) => {
+	const runCommand = async (command: GlassesCommand, event: unknown) => {
 		if (isNavigating) {
 			return
 		}
@@ -773,17 +930,42 @@ async function setupPagination(
 		navigationLockedUntil = Date.now() + NAVIGATION_COOLDOWN_MS
 
 		try {
-			if (direction === 'back') {
-				if (pageIndex === 0) {
-					await bridge.shutDownPageContainer(1)
-					return
+			if (command === 'exit') {
+				await bridge.shutDownPageContainer(1)
+				return
+			}
+
+			if (command === 'open-language-menu') {
+				currentView = 'language-menu'
+				showPreview(
+					LANGUAGE_CODES.map((code) => t(language).languageNames[code]).join('\n'),
+				)
+				await rebuildLanguageMenuPage(bridge, language)
+				return
+			}
+
+			if (command === 'select-language') {
+				const selectedLanguage = getLanguageFromListEvent(event, language)
+
+				if (selectedLanguage) {
+					const loadingText = getLoadingText(selectedLanguage)
+					currentView = 'text'
+					showPreview(loadingText)
+					await rebuildGlassesPage(bridge, loadingText)
+					void loadDaily(selectedLanguage, true)
 				}
 
+				return
+			}
+
+			if (command === 'page-back') {
 				await showPage(pageIndex - 1)
 				return
 			}
 
-			await showPage(pageIndex + 1)
+			if (command === 'page-forward') {
+				await showPage(pageIndex + 1)
+			}
 		} finally {
 			isNavigating = false
 			navigationLockedUntil = Date.now() + NAVIGATION_COOLDOWN_MS
@@ -792,47 +974,28 @@ async function setupPagination(
 
 	unsubscribeEvenHubEvent = bridge.onEvenHubEvent((event) => {
 		const now = Date.now()
-		const command = getNavigationCommand(event)
+		const command = getGlassesCommand(event, currentView)
 
 		console.log(
 			'EvenHub event:',
 			event,
 			'kind:',
 			getRawEventKind(event),
+			'view:',
+			currentView,
 			'command:',
 			command,
 		)
 
 		if (
-			command.direction === 'none' ||
+			command === 'none' ||
 			isNavigating ||
-			(now < navigationLockedUntil &&
-				!(command.direction === 'back' && pendingTapTimer !== null))
+			(command !== 'select-language' && now < navigationLockedUntil)
 		) {
 			return
 		}
 
-		if (command.direction === 'back') {
-			clearPendingTap()
-			navigationLockedUntil = Date.now() + NAVIGATION_COOLDOWN_MS
-			void commitNavigation('back')
-			return
-		}
-
-		clearPendingTap()
-
-		if (!command.delayed) {
-			navigationLockedUntil = now + NAVIGATION_COOLDOWN_MS
-			void commitNavigation('forward')
-			return
-		}
-
-		navigationLockedUntil =
-			now + TAP_COMMIT_DELAY_MS + NAVIGATION_COOLDOWN_MS
-		pendingTapTimer = window.setTimeout(() => {
-			pendingTapTimer = null
-			void commitNavigation('forward')
-		}, TAP_COMMIT_DELAY_MS)
+		void runCommand(command, event)
 	})
 
 	appendPreviewLine(`${t().pageCount}: ${pages.length}`)
@@ -846,7 +1009,7 @@ async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 	activeFetchController = fetchController
 
 	updateUiLanguage(language)
-	const loadingText = `${t(language).loading} (${t(language).languageNames[language]})`
+	const loadingText = getLoadingText(language)
 	showPreview(loadingText)
 
 	if (shouldPersistLanguage) {
@@ -868,7 +1031,7 @@ async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 			return
 		}
 
-		await setupPagination(bridge, pages)
+		await setupPagination(bridge, pages, language)
 	} catch (error) {
 		if (error instanceof DOMException && error.name === 'AbortError') {
 			return
@@ -889,7 +1052,7 @@ async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 			return
 		}
 
-		await setupPagination(bridge, pages)
+		await setupPagination(bridge, pages, language)
 	}
 }
 

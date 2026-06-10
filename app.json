@@ -2,7 +2,7 @@
   "package_id": "com.example.jwdailytext",
   "edition": "202601",
   "name": "JW Daily Text",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "min_app_version": "2.0.0",
   "min_sdk_version": "0.0.10",
   "entrypoint": "index.html",
@@ -10,7 +10,7 @@
     {
       "name": "network",
       "desc": "Fetches JW Daily Text content from ilev.in for display on the glasses.",
-      "whitelist": ["https://ilev.in"]
+      "whitelist": ["https://ilev.in", "https://www.jw.org"]
     }
   ],
   "supported_languages": ["en"]
