@@ -4,6 +4,7 @@ import {
 	ListItemContainerProperty,
 	OsEventTypeList,
 	RebuildPageContainer,
+	StartUpPageCreateResult,
 	TextContainerProperty,
 	TextContainerUpgrade,
 	waitForEvenAppBridge,
@@ -15,7 +16,7 @@ const API_URL = import.meta.env.DEV
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
 const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
-const APP_VERSION = '0.2.1'
+const APP_VERSION = '0.2.3'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const LANGUAGE_MENU_NAME = 'lang-menu'
@@ -24,6 +25,7 @@ const MAX_PAGE_BODY_BYTES = 820
 const MAX_PAGE_BODY_LINES = 7
 const MAX_LINE_CHARS = 50
 const NAVIGATION_COOLDOWN_MS = 650
+const BRIDGE_CALL_TIMEOUT_MS = 5000
 
 type DailyJson = {
 	date?: string
@@ -143,6 +145,8 @@ const appVersionTop = document.querySelector<HTMLDivElement>('#app-version-top')
 
 let bridgeInstance: Awaited<ReturnType<typeof waitForEvenAppBridge>> | null = null
 let glassesPageCreated = false
+let glassesPageCreation: Promise<void> | null = null
+let glassesContentShown = false
 let unsubscribeEvenHubEvent: (() => void) | null = null
 let activeLoadId = 0
 let activeFetchController: AbortController | null = null
@@ -169,6 +173,29 @@ async function getBridge() {
 	return bridge
 }
 
+// A single flaky BLE hop can hang a bridge call for ~30s, which would leave
+// the navigation lock stuck. Resolve with a failure value instead of hanging.
+async function withBridgeTimeout<T>(
+	promise: Promise<T>,
+	label: string,
+	timeoutResult: T,
+) {
+	let timer: number | undefined
+
+	const timeout = new Promise<T>((resolve) => {
+		timer = window.setTimeout(() => {
+			console.warn(`${label} timed out after ${BRIDGE_CALL_TIMEOUT_MS} ms`)
+			resolve(timeoutResult)
+		}, BRIDGE_CALL_TIMEOUT_MS)
+	})
+
+	try {
+		return await Promise.race([promise, timeout])
+	} finally {
+		window.clearTimeout(timer)
+	}
+}
+
 async function getPersistedLanguage() {
 	const localLanguage = getStoredLanguage()
 
@@ -177,8 +204,16 @@ async function getPersistedLanguage() {
 
 		for (let attempt = 0; attempt < 5; attempt += 1) {
 			const bridgeLanguage =
-				(await bridge.getLocalStorage(LANGUAGE_STORAGE_KEY)) ||
-				(await bridge.getLocalStorage(LEGACY_LANGUAGE_STORAGE_KEY))
+				(await withBridgeTimeout(
+					bridge.getLocalStorage(LANGUAGE_STORAGE_KEY),
+					'getLocalStorage',
+					'',
+				)) ||
+				(await withBridgeTimeout(
+					bridge.getLocalStorage(LEGACY_LANGUAGE_STORAGE_KEY),
+					'getLocalStorage',
+					'',
+				))
 
 			if (isLanguageCode(bridgeLanguage)) {
 				window.localStorage.setItem(LANGUAGE_STORAGE_KEY, bridgeLanguage)
@@ -201,10 +236,17 @@ async function storeLanguage(language: LanguageCode) {
 
 	try {
 		const bridge = await getBridge()
-		await Promise.all([
+		// Bridge calls share one BLE link — run them sequentially, never in parallel.
+		await withBridgeTimeout(
 			bridge.setLocalStorage(LANGUAGE_STORAGE_KEY, language),
+			'setLocalStorage',
+			false,
+		)
+		await withBridgeTimeout(
 			bridge.setLocalStorage(LEGACY_LANGUAGE_STORAGE_KEY, language),
-		])
+			'setLocalStorage',
+			false,
+		)
 	} catch (error) {
 		console.warn('Could not persist language in Even App storage:', error)
 	}
@@ -509,26 +551,57 @@ async function createTextPage(initialContent: string) {
 		return bridge
 	}
 
+	if (glassesPageCreation) {
+		// Page creation is already in flight (the loading prompt) — wait for
+		// it to finish, then replace its content instead of creating twice.
+		await glassesPageCreation
+		await rebuildGlassesPage(bridge, initialContent)
+		return bridge
+	}
+
+	glassesPageCreation = createInitialGlassesPage(bridge, initialContent)
+
+	try {
+		await glassesPageCreation
+	} finally {
+		glassesPageCreation = null
+	}
+
+	return bridge
+}
+
+async function createInitialGlassesPage(
+	bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>,
+	initialContent: string,
+) {
 	appendPreviewLine(t().bridgeWaiting)
 	appendPreviewLine(t().bridgeReady)
 
 	const mainText = createMainTextContainer(initialContent)
 
-	const result = await bridge.createStartUpPageContainer(
-		new CreateStartUpPageContainer({
-			containerTotalNum: 1,
-			textObject: [mainText],
-		}),
+	const result = await withBridgeTimeout(
+		bridge.createStartUpPageContainer(
+			new CreateStartUpPageContainer({
+				containerTotalNum: 1,
+				textObject: [mainText],
+			}),
+		),
+		'createStartUpPageContainer',
+		StartUpPageCreateResult.invalid,
 	)
 
 	appendPreviewLine(`${t().pageCreateResult}: ${result}`)
 
 	if (result !== 0) {
-		const rebuilt = await bridge.rebuildPageContainer(
-			new RebuildPageContainer({
-				containerTotalNum: 1,
-				textObject: [createMainTextContainer(initialContent)],
-			}),
+		const rebuilt = await withBridgeTimeout(
+			bridge.rebuildPageContainer(
+				new RebuildPageContainer({
+					containerTotalNum: 1,
+					textObject: [createMainTextContainer(initialContent)],
+				}),
+			),
+			'rebuildPageContainer',
+			false,
 		)
 
 		appendPreviewLine(
@@ -539,22 +612,25 @@ async function createTextPage(initialContent: string) {
 	} else {
 		glassesPageCreated = true
 	}
-
-	return bridge
 }
 
 async function updateGlassesText(
 	bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>,
 	content: string,
 ) {
-	const success = await bridge.textContainerUpgrade(
-		new TextContainerUpgrade({
-			containerID: CONTAINER_ID,
-			containerName: CONTAINER_NAME,
-			contentOffset: 0,
-			contentLength: byteLength(content),
-			content,
-		}),
+	// contentOffset: 0, contentLength: 0 means full content replacement.
+	const success = await withBridgeTimeout(
+		bridge.textContainerUpgrade(
+			new TextContainerUpgrade({
+				containerID: CONTAINER_ID,
+				containerName: CONTAINER_NAME,
+				contentOffset: 0,
+				contentLength: 0,
+				content,
+			}),
+		),
+		'textContainerUpgrade',
+		false,
 	)
 
 	appendPreviewLine(`${t().textUpdate}: ${success ? t().success : t().failed}`)
@@ -564,11 +640,15 @@ async function rebuildGlassesPage(
 	bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>,
 	content: string,
 ) {
-	const rebuilt = await bridge.rebuildPageContainer(
-		new RebuildPageContainer({
-			containerTotalNum: 1,
-			textObject: [createMainTextContainer(content)],
-		}),
+	const rebuilt = await withBridgeTimeout(
+		bridge.rebuildPageContainer(
+			new RebuildPageContainer({
+				containerTotalNum: 1,
+				textObject: [createMainTextContainer(content)],
+			}),
+		),
+		'rebuildPageContainer',
+		false,
 	)
 
 	appendPreviewLine(`${t().pageRebuildAction}: ${rebuilt ? t().success : t().failed}`)
@@ -582,11 +662,15 @@ async function rebuildLanguageMenuPage(
 	bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>,
 	language: LanguageCode,
 ) {
-	const rebuilt = await bridge.rebuildPageContainer(
-		new RebuildPageContainer({
-			containerTotalNum: 1,
-			listObject: [createLanguageMenuContainer(language)],
-		}),
+	const rebuilt = await withBridgeTimeout(
+		bridge.rebuildPageContainer(
+			new RebuildPageContainer({
+				containerTotalNum: 1,
+				listObject: [createLanguageMenuContainer(language)],
+			}),
+		),
+		'rebuildPageContainer',
+		false,
 	)
 
 	appendPreviewLine(`${t().pageRebuildAction}: ${rebuilt ? t().success : t().failed}`)
@@ -735,6 +819,11 @@ function isEventType(eventType: unknown, expected: OsEventTypeList) {
 				normalized === 'SCROLL_BOTTOM' ||
 				normalized === 'SCROLL_BOTTOM_EVENT'
 			)
+		case OsEventTypeList.FOREGROUND_ENTER_EVENT:
+			return (
+				normalized === 'FOREGROUND_ENTER' ||
+				normalized === 'FOREGROUND_ENTER_EVENT'
+			)
 		default:
 			return false
 	}
@@ -779,6 +868,7 @@ type GlassesCommand =
 	| 'exit'
 	| 'page-forward'
 	| 'page-back'
+	| 'refresh'
 	| 'none'
 
 function isLifecycleEvent(eventType: unknown) {
@@ -802,6 +892,11 @@ function getGlassesCommand(event: unknown, view: GlassesView): GlassesCommand {
 
 	if (isEventType(eventType, OsEventTypeList.DOUBLE_CLICK_EVENT)) {
 		return 'exit'
+	}
+
+	// Returning from background: the glasses page must be re-rendered.
+	if (isEventType(eventType, OsEventTypeList.FOREGROUND_ENTER_EVENT)) {
+		return 'refresh'
 	}
 
 	if (isLifecycleEvent(eventType)) {
@@ -893,6 +988,22 @@ function getLoadingText(language: LanguageCode) {
 	return `${t(language).loading} (${t(language).languageNames[language]})`
 }
 
+// Show a loading prompt on the glasses as soon as the bridge is ready, so the
+// screen is never blank while persisted language and content are being fetched.
+async function showGlassesLoading(loadingText: string) {
+	try {
+		await getBridge()
+
+		if (glassesContentShown || glassesPageCreated) {
+			return
+		}
+
+		await createTextPage(loadingText)
+	} catch (error) {
+		console.warn('Could not show loading text on glasses:', error)
+	}
+}
+
 async function setupPagination(
 	bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>,
 	pages: string[],
@@ -931,7 +1042,22 @@ async function setupPagination(
 
 		try {
 			if (command === 'exit') {
-				await bridge.shutDownPageContainer(1)
+				await withBridgeTimeout(
+					bridge.shutDownPageContainer(1),
+					'shutDownPageContainer',
+					false,
+				)
+				return
+			}
+
+			if (command === 'refresh') {
+				if (currentView === 'language-menu') {
+					await rebuildLanguageMenuPage(bridge, language)
+				} else {
+					showPreview(pages[pageIndex])
+					await rebuildGlassesPage(bridge, pages[pageIndex])
+				}
+
 				return
 			}
 
@@ -990,7 +1116,9 @@ async function setupPagination(
 		if (
 			command === 'none' ||
 			isNavigating ||
-			(command !== 'select-language' && now < navigationLockedUntil)
+			(command !== 'select-language' &&
+				command !== 'refresh' &&
+				now < navigationLockedUntil)
 		) {
 			return
 		}
@@ -1025,6 +1153,7 @@ async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 
 		const pages = paginateText(dailyText, language)
 		showPreview(pages[0])
+		glassesContentShown = true
 		const bridge = await createTextPage(pages[0])
 
 		if (loadId !== activeLoadId) {
@@ -1046,6 +1175,7 @@ async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 		const errorText = `${t(language).fetchFailed}\n\n${message}`
 		const pages = paginateText(errorText, language)
 		showPreview(pages[0])
+		glassesContentShown = true
 		const bridge = await createTextPage(pages[0])
 
 		if (loadId !== activeLoadId) {
@@ -1057,6 +1187,10 @@ async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 }
 
 async function main() {
+	const initialLanguage = getStoredLanguage()
+	updateUiLanguage(initialLanguage)
+	void showGlassesLoading(getLoadingText(initialLanguage))
+
 	const selectedLanguage = await getPersistedLanguage()
 	updateUiLanguage(selectedLanguage)
 
