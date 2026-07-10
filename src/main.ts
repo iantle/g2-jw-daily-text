@@ -16,7 +16,7 @@ const API_URL = import.meta.env.DEV
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
 const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
-const APP_VERSION = '0.2.3'
+const APP_VERSION = '0.2.4'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const LANGUAGE_MENU_NAME = 'lang-menu'
@@ -252,8 +252,19 @@ async function storeLanguage(language: LanguageCode) {
 	}
 }
 
+// Build the date from local time parts, NOT toISOString() — that would give
+// the UTC date and reintroduce the wrong-day-in-other-timezones bug.
+function getLocalDateString() {
+	const now = new Date()
+	const year = now.getFullYear()
+	const month = String(now.getMonth() + 1).padStart(2, '0')
+	const day = String(now.getDate()).padStart(2, '0')
+
+	return `${year}-${month}-${day}`
+}
+
 function getApiUrl(language: LanguageCode) {
-	return `${API_URL}?lang=${encodeURIComponent(language)}`
+	return `${API_URL}?lang=${encodeURIComponent(language)}&date=${getLocalDateString()}`
 }
 
 function t(language: LanguageCode = currentLanguage) {
