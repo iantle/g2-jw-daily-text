@@ -7,9 +7,11 @@ Pieni Even Realities G2 -testisovellus, joka hakee tiedot osoitteesta
 - `title`
 - `body`
 
-Sovellus tukee kolmea kielta: englanti, suomi ja venaja. Sama kielivalinta
-vaihtaa seka sovelluksen kayttoliittyman etta JSON-haun `lang`-parametrin.
-Valinta muistetaan selaimen `localStorage`ssa.
+Sovellus tukee 13 kielta: en, fi, ru, es, it, fr, de, nl, sv, no, zh, ja
+ja pt. Sama kielivalinta vaihtaa seka sovelluksen kayttoliittyman etta
+JSON-haun `lang`-parametrin. Valinta muistetaan selaimen `localStorage`ssa.
+Lasien kielivalikon alimmaisena on peruutusvalinta, joka palaa takaisin
+paivan tekstiin kielta vaihtamatta.
 
 Sovelluksen yksinkertainen mustavalkoinen kuvake on tiedostossa
 `public/icon.svg`.

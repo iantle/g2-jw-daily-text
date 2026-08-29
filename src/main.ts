@@ -16,7 +16,7 @@ const API_URL = import.meta.env.DEV
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
 const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
-const APP_VERSION = '0.2.4'
+const APP_VERSION = '0.3.0'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const LANGUAGE_MENU_NAME = 'lang-menu'
@@ -33,13 +33,63 @@ type DailyJson = {
 	body?: string
 }
 
-type LanguageCode = 'en' | 'fi' | 'ru'
-const LANGUAGE_CODES: LanguageCode[] = ['en', 'fi', 'ru']
+type LanguageCode =
+	| 'en'
+	| 'fi'
+	| 'ru'
+	| 'es'
+	| 'it'
+	| 'fr'
+	| 'de'
+	| 'nl'
+	| 'sv'
+	| 'no'
+	| 'zh'
+	| 'ja'
+	| 'pt'
+
+const LANGUAGE_CODES: LanguageCode[] = [
+	'en',
+	'fi',
+	'ru',
+	'es',
+	'it',
+	'fr',
+	'de',
+	'nl',
+	'sv',
+	'no',
+	'zh',
+	'ja',
+	'pt',
+]
+
+// Each language is listed in its own language (endonym), so the menu reads
+// the same regardless of the current UI language.
+const LANGUAGE_NAMES: Record<LanguageCode, string> = {
+	en: 'English',
+	fi: 'Suomi',
+	ru: 'Русский',
+	es: 'Español',
+	it: 'Italiano',
+	fr: 'Français',
+	de: 'Deutsch',
+	nl: 'Nederlands',
+	sv: 'Svenska',
+	no: 'Norsk',
+	zh: '中文',
+	ja: '日本語',
+	pt: 'Português',
+}
+
+// jw.org uses a different URL segment than our code for some languages.
+const JW_LANGUAGE_PATHS: Partial<Record<LanguageCode, string>> = {
+	zh: 'zh-hans',
+}
 
 const UI_TEXT: Record<LanguageCode, {
 	appTitle: string
 	languageLabel: string
-	languageNames: Record<LanguageCode, string>
 	noDate: string
 	noTitle: string
 	noContent: string
@@ -59,11 +109,11 @@ const UI_TEXT: Record<LanguageCode, {
 	apiError: string
 	startFailed: string
 	source: string
+	cancel: string
 }> = {
 	en: {
 		appTitle: 'JW Daily Text',
 		languageLabel: 'Language',
-		languageNames: { en: 'English', fi: 'Finnish', ru: 'Russian' },
 		noDate: 'No date',
 		noTitle: 'No title',
 		noContent: 'No content',
@@ -83,11 +133,11 @@ const UI_TEXT: Record<LanguageCode, {
 		apiError: 'API returned error',
 		startFailed: 'Application failed to start.',
 		source: 'Source: jw.org',
+		cancel: 'Cancel',
 	},
 	fi: {
 		appTitle: 'JW Daily Text',
 		languageLabel: 'Kieli',
-		languageNames: { en: 'Englanti', fi: 'Suomi', ru: 'Venäjä' },
 		noDate: 'Ei paivamaaraa',
 		noTitle: 'Ei otsikkoa',
 		noContent: 'Ei sisaltoa',
@@ -107,11 +157,11 @@ const UI_TEXT: Record<LanguageCode, {
 		apiError: 'API palautti virheen',
 		startFailed: 'Sovellus ei kaynnistynyt.',
 		source: 'Lahde: jw.org',
+		cancel: 'Peruuta',
 	},
 	ru: {
 		appTitle: 'JW Daily Text',
 		languageLabel: 'Язык',
-		languageNames: { en: 'Английский', fi: 'Финский', ru: 'Русский' },
 		noDate: 'Нет даты',
 		noTitle: 'Нет заголовка',
 		noContent: 'Нет текста',
@@ -131,6 +181,247 @@ const UI_TEXT: Record<LanguageCode, {
 		apiError: 'API вернул ошибку',
 		startFailed: 'Не удалось запустить приложение.',
 		source: 'Источник: jw.org',
+		cancel: 'Отмена',
+	},
+	es: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Idioma',
+		noDate: 'Sin fecha',
+		noTitle: 'Sin título',
+		noContent: 'Sin contenido',
+		page: 'Página',
+		loading: 'Cargando el texto diario...',
+		bridgeWaiting: 'Esperando el puente de Even App...',
+		bridgeReady: 'Puente de Even App listo.',
+		pageCreateResult: 'La creación de la página devolvió el código',
+		pageRebuild: 'Reconstrucción de la página',
+		pageRebuildAction: 'Reconstrucción de página',
+		textUpdate: 'Actualización del texto en las gafas',
+		success: 'correcta',
+		failed: 'falló',
+		pageCount: 'Total de páginas',
+		fetchFailed: 'No se pudo obtener el contenido.',
+		unknownError: 'Error desconocido',
+		apiError: 'La API devolvió un error',
+		startFailed: 'La aplicación no pudo iniciarse.',
+		source: 'Fuente: jw.org',
+		cancel: 'Cancelar',
+	},
+	it: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Lingua',
+		noDate: 'Nessuna data',
+		noTitle: 'Nessun titolo',
+		noContent: 'Nessun contenuto',
+		page: 'Pagina',
+		loading: 'Caricamento del testo del giorno...',
+		bridgeWaiting: 'In attesa del bridge di Even App...',
+		bridgeReady: 'Bridge di Even App pronto.',
+		pageCreateResult: 'La creazione della pagina ha restituito il codice',
+		pageRebuild: 'Ricostruzione della pagina',
+		pageRebuildAction: 'Ricostruzione pagina',
+		textUpdate: 'Aggiornamento del testo sugli occhiali',
+		success: 'riuscito',
+		failed: 'non riuscito',
+		pageCount: 'Pagine totali',
+		fetchFailed: 'Impossibile recuperare il contenuto.',
+		unknownError: 'Errore sconosciuto',
+		apiError: "L'API ha restituito un errore",
+		startFailed: "Avvio dell'applicazione non riuscito.",
+		source: 'Fonte: jw.org',
+		cancel: 'Annulla',
+	},
+	fr: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Langue',
+		noDate: 'Aucune date',
+		noTitle: 'Aucun titre',
+		noContent: 'Aucun contenu',
+		page: 'Page',
+		loading: 'Chargement du texte du jour...',
+		bridgeWaiting: 'En attente du pont Even App...',
+		bridgeReady: 'Pont Even App prêt.',
+		pageCreateResult: 'La création de la page a renvoyé le code',
+		pageRebuild: 'Reconstruction de la page',
+		pageRebuildAction: 'Reconstruction de page',
+		textUpdate: 'Mise à jour du texte sur les lunettes',
+		success: 'réussie',
+		failed: 'échouée',
+		pageCount: 'Nombre de pages',
+		fetchFailed: 'Échec de la récupération du contenu.',
+		unknownError: 'Erreur inconnue',
+		apiError: "L'API a renvoyé une erreur",
+		startFailed: "Échec du démarrage de l'application.",
+		source: 'Source : jw.org',
+		cancel: 'Annuler',
+	},
+	de: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Sprache',
+		noDate: 'Kein Datum',
+		noTitle: 'Kein Titel',
+		noContent: 'Kein Inhalt',
+		page: 'Seite',
+		loading: 'Tagestext wird geladen...',
+		bridgeWaiting: 'Warten auf die Even-App-Bridge...',
+		bridgeReady: 'Even-App-Bridge bereit.',
+		pageCreateResult: 'Seitenerstellung lieferte Code',
+		pageRebuild: 'Neuaufbau der Seite',
+		pageRebuildAction: 'Seiten-Neuaufbau',
+		textUpdate: 'Textaktualisierung an die Brille',
+		success: 'erfolgreich',
+		failed: 'fehlgeschlagen',
+		pageCount: 'Seiten insgesamt',
+		fetchFailed: 'Inhalt konnte nicht geladen werden.',
+		unknownError: 'Unbekannter Fehler',
+		apiError: 'API meldete einen Fehler',
+		startFailed: 'Anwendung konnte nicht gestartet werden.',
+		source: 'Quelle: jw.org',
+		cancel: 'Abbrechen',
+	},
+	nl: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Taal',
+		noDate: 'Geen datum',
+		noTitle: 'Geen titel',
+		noContent: 'Geen inhoud',
+		page: 'Pagina',
+		loading: 'Dagtekst wordt geladen...',
+		bridgeWaiting: 'Wachten op de Even App-bridge...',
+		bridgeReady: 'Even App-bridge is klaar.',
+		pageCreateResult: 'Pagina-aanmaak gaf code',
+		pageRebuild: 'Pagina opnieuw opgebouwd',
+		pageRebuildAction: 'Pagina opnieuw opbouwen',
+		textUpdate: 'Tekstupdate naar de bril',
+		success: 'geslaagd',
+		failed: 'mislukt',
+		pageCount: "Totaal pagina's",
+		fetchFailed: 'Kan de inhoud niet ophalen.',
+		unknownError: 'Onbekende fout',
+		apiError: 'API gaf een fout',
+		startFailed: 'De applicatie kon niet starten.',
+		source: 'Bron: jw.org',
+		cancel: 'Annuleren',
+	},
+	sv: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Språk',
+		noDate: 'Inget datum',
+		noTitle: 'Ingen titel',
+		noContent: 'Inget innehåll',
+		page: 'Sida',
+		loading: 'Läser in dagens text...',
+		bridgeWaiting: 'Väntar på Even App-bryggan...',
+		bridgeReady: 'Even App-bryggan är redo.',
+		pageCreateResult: 'Sidskapandet returnerade kod',
+		pageRebuild: 'Ombyggnad av sidan',
+		pageRebuildAction: 'Sidombyggnad',
+		textUpdate: 'Textuppdatering till glasögonen',
+		success: 'lyckades',
+		failed: 'misslyckades',
+		pageCount: 'Antal sidor',
+		fetchFailed: 'Det gick inte att hämta innehållet.',
+		unknownError: 'Okänt fel',
+		apiError: 'API:et returnerade ett fel',
+		startFailed: 'Programmet kunde inte startas.',
+		source: 'Källa: jw.org',
+		cancel: 'Avbryt',
+	},
+	no: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Språk',
+		noDate: 'Ingen dato',
+		noTitle: 'Ingen tittel',
+		noContent: 'Ikke noe innhold',
+		page: 'Side',
+		loading: 'Laster dagens tekst...',
+		bridgeWaiting: 'Venter på Even App-broen...',
+		bridgeReady: 'Even App-broen er klar.',
+		pageCreateResult: 'Sideopprettelsen returnerte kode',
+		pageRebuild: 'Gjenoppbygging av siden',
+		pageRebuildAction: 'Sidegjenoppbygging',
+		textUpdate: 'Tekstoppdatering til brillene',
+		success: 'vellykket',
+		failed: 'mislyktes',
+		pageCount: 'Antall sider',
+		fetchFailed: 'Kunne ikke hente innholdet.',
+		unknownError: 'Ukjent feil',
+		apiError: 'API-et returnerte en feil',
+		startFailed: 'Programmet kunne ikke starte.',
+		source: 'Kilde: jw.org',
+		cancel: 'Avbryt',
+	},
+	zh: {
+		appTitle: 'JW Daily Text',
+		languageLabel: '语言',
+		noDate: '无日期',
+		noTitle: '无标题',
+		noContent: '无内容',
+		page: '页',
+		loading: '正在加载每日经文...',
+		bridgeWaiting: '正在等待 Even App 桥接...',
+		bridgeReady: 'Even App 桥接已就绪。',
+		pageCreateResult: '眼镜页面创建返回代码',
+		pageRebuild: '眼镜页面重建',
+		pageRebuildAction: '页面重建',
+		textUpdate: '眼镜文本更新',
+		success: '成功',
+		failed: '失败',
+		pageCount: '总页数',
+		fetchFailed: '无法获取内容。',
+		unknownError: '未知错误',
+		apiError: 'API 返回错误',
+		startFailed: '应用启动失败。',
+		source: '来源：jw.org',
+		cancel: '取消',
+	},
+	ja: {
+		appTitle: 'JW Daily Text',
+		languageLabel: '言語',
+		noDate: '日付なし',
+		noTitle: 'タイトルなし',
+		noContent: '内容なし',
+		page: 'ページ',
+		loading: '毎日の聖句を読み込んでいます...',
+		bridgeWaiting: 'Even App ブリッジを待っています...',
+		bridgeReady: 'Even App ブリッジの準備ができました。',
+		pageCreateResult: 'ページ作成の戻りコード',
+		pageRebuild: 'ページの再構築',
+		pageRebuildAction: 'ページ再構築',
+		textUpdate: 'メガネへのテキスト更新',
+		success: '成功',
+		failed: '失敗',
+		pageCount: '総ページ数',
+		fetchFailed: 'コンテンツを取得できませんでした。',
+		unknownError: '不明なエラー',
+		apiError: 'API がエラーを返しました',
+		startFailed: 'アプリを起動できませんでした。',
+		source: '出典: jw.org',
+		cancel: 'キャンセル',
+	},
+	pt: {
+		appTitle: 'JW Daily Text',
+		languageLabel: 'Idioma',
+		noDate: 'Sem data',
+		noTitle: 'Sem título',
+		noContent: 'Sem conteúdo',
+		page: 'Página',
+		loading: 'Carregando o texto do dia...',
+		bridgeWaiting: 'Aguardando a ponte do Even App...',
+		bridgeReady: 'Ponte do Even App pronta.',
+		pageCreateResult: 'A criação da página retornou o código',
+		pageRebuild: 'Reconstrução da página',
+		pageRebuildAction: 'Reconstrução de página',
+		textUpdate: 'Atualização do texto nos óculos',
+		success: 'concluída',
+		failed: 'falhou',
+		pageCount: 'Total de páginas',
+		fetchFailed: 'Não foi possível obter o conteúdo.',
+		unknownError: 'Erro desconhecido',
+		apiError: 'A API retornou um erro',
+		startFailed: 'Falha ao iniciar o aplicativo.',
+		source: 'Fonte: jw.org',
+		cancel: 'Cancelar',
 	},
 }
 
@@ -152,7 +443,7 @@ let activeLoadId = 0
 let activeFetchController: AbortController | null = null
 
 function isLanguageCode(value: string | null): value is LanguageCode {
-	return value === 'en' || value === 'fi' || value === 'ru'
+	return value !== null && (LANGUAGE_CODES as string[]).includes(value)
 }
 
 function getStoredLanguage(): LanguageCode {
@@ -286,17 +577,11 @@ function updateUiLanguage(language: LanguageCode) {
 
 	if (languageSelect) {
 		languageSelect.value = language
-
-		for (const option of Array.from(languageSelect.options)) {
-			if (isLanguageCode(option.value)) {
-				option.textContent = t(language).languageNames[option.value]
-			}
-		}
 	}
 
 	if (sourceLink) {
 		sourceLink.textContent = t(language).source
-		sourceLink.href = `https://www.jw.org/${language}/`
+		sourceLink.href = `https://www.jw.org/${JW_LANGUAGE_PATHS[language] ?? language}/`
 	}
 
 	if (appVersion) {
@@ -533,7 +818,16 @@ function createMainTextContainer(content: string) {
 	})
 }
 
+function getLanguageMenuItems(language: LanguageCode) {
+	return [
+		...LANGUAGE_CODES.map((code) => LANGUAGE_NAMES[code]),
+		t(language).cancel,
+	]
+}
+
 function createLanguageMenuContainer(language: LanguageCode) {
+	const itemNames = getLanguageMenuItems(language)
+
 	return new ListContainerProperty({
 		xPosition: 0,
 		yPosition: 0,
@@ -545,10 +839,10 @@ function createLanguageMenuContainer(language: LanguageCode) {
 		containerID: CONTAINER_ID,
 		containerName: LANGUAGE_MENU_NAME,
 		itemContainer: new ListItemContainerProperty({
-			itemCount: LANGUAGE_CODES.length,
+			itemCount: itemNames.length,
 			itemWidth: 0,
 			isItemSelectBorderEn: 1,
-			itemName: LANGUAGE_CODES.map((code) => t(language).languageNames[code]),
+			itemName: itemNames,
 		}),
 		isEventCapture: 1,
 	})
@@ -935,7 +1229,9 @@ function getGlassesCommand(event: unknown, view: GlassesView): GlassesCommand {
 	return 'none'
 }
 
-function getLanguageFromListEvent(event: unknown, language: LanguageCode) {
+type LanguageMenuSelection = LanguageCode | 'cancel'
+
+function getLanguageMenuSelection(event: unknown): LanguageMenuSelection {
 	const eventRecord = event as {
 		listEvent?: {
 			currentSelectItemIndex?: unknown
@@ -954,8 +1250,7 @@ function getLanguageFromListEvent(event: unknown, language: LanguageCode) {
 		const normalizedSelectedName = selectedName.trim().toLowerCase()
 		const selectedCode = LANGUAGE_CODES.find(
 			(code) => (
-				t(language).languageNames[code].trim().toLowerCase() ===
-				normalizedSelectedName
+				LANGUAGE_NAMES[code].trim().toLowerCase() === normalizedSelectedName
 			),
 		)
 
@@ -963,17 +1258,14 @@ function getLanguageFromListEvent(event: unknown, language: LanguageCode) {
 			return selectedCode
 		}
 
-		for (const uiLanguage of LANGUAGE_CODES) {
-			const selectedCodeFromAnyLanguage = LANGUAGE_CODES.find(
-				(code) => (
-					t(uiLanguage).languageNames[code].trim().toLowerCase() ===
-					normalizedSelectedName
-				),
-			)
+		const isCancelName = LANGUAGE_CODES.some(
+			(code) => (
+				UI_TEXT[code].cancel.trim().toLowerCase() === normalizedSelectedName
+			),
+		)
 
-			if (selectedCodeFromAnyLanguage) {
-				return selectedCodeFromAnyLanguage
-			}
+		if (isCancelName) {
+			return 'cancel'
 		}
 	}
 
@@ -984,19 +1276,21 @@ function getLanguageFromListEvent(event: unknown, language: LanguageCode) {
 		findEventValue(event, 'currentSelectItemIndex')
 	const numericIndex = Number(rawIndex)
 
+	// Protobuf omits zero values, so a missing index means the first item.
 	if (!Number.isFinite(numericIndex)) {
 		return LANGUAGE_CODES[0]
 	}
 
-	if (numericIndex === 0) {
-		return LANGUAGE_CODES[0]
+	if (numericIndex >= 0 && numericIndex < LANGUAGE_CODES.length) {
+		return LANGUAGE_CODES[numericIndex]
 	}
 
-	return LANGUAGE_CODES[numericIndex] ?? LANGUAGE_CODES[numericIndex - 1] ?? null
+	// The last menu item (and anything out of range) is the cancel button.
+	return 'cancel'
 }
 
 function getLoadingText(language: LanguageCode) {
-	return `${t(language).loading} (${t(language).languageNames[language]})`
+	return `${t(language).loading} (${LANGUAGE_NAMES[language]})`
 }
 
 // Show a loading prompt on the glasses as soon as the bridge is ready, so the
@@ -1074,24 +1368,26 @@ async function setupPagination(
 
 			if (command === 'open-language-menu') {
 				currentView = 'language-menu'
-				showPreview(
-					LANGUAGE_CODES.map((code) => t(language).languageNames[code]).join('\n'),
-				)
+				showPreview(getLanguageMenuItems(language).join('\n'))
 				await rebuildLanguageMenuPage(bridge, language)
 				return
 			}
 
 			if (command === 'select-language') {
-				const selectedLanguage = getLanguageFromListEvent(event, language)
+				const selection = getLanguageMenuSelection(event)
 
-				if (selectedLanguage) {
-					const loadingText = getLoadingText(selectedLanguage)
+				if (selection === 'cancel') {
 					currentView = 'text'
-					showPreview(loadingText)
-					await rebuildGlassesPage(bridge, loadingText)
-					void loadDaily(selectedLanguage, true)
+					showPreview(pages[pageIndex])
+					await rebuildGlassesPage(bridge, pages[pageIndex])
+					return
 				}
 
+				const loadingText = getLoadingText(selection)
+				currentView = 'text'
+				showPreview(loadingText)
+				await rebuildGlassesPage(bridge, loadingText)
+				void loadDaily(selection, true)
 				return
 			}
 
@@ -1198,6 +1494,15 @@ async function loadDaily(language: LanguageCode, shouldPersistLanguage = true) {
 }
 
 async function main() {
+	if (languageSelect) {
+		for (const code of LANGUAGE_CODES) {
+			const option = document.createElement('option')
+			option.value = code
+			option.textContent = LANGUAGE_NAMES[code]
+			languageSelect.append(option)
+		}
+	}
+
 	const initialLanguage = getStoredLanguage()
 	updateUiLanguage(initialLanguage)
 	void showGlassesLoading(getLoadingText(initialLanguage))
