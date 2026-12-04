@@ -23,7 +23,11 @@ const LANGUAGE_MENU_NAME = 'lang-menu'
 const MAX_G2_TEXT_BYTES = 950
 const MAX_PAGE_BODY_BYTES = 820
 const MAX_PAGE_BODY_LINES = 7
-const MAX_LINE_CHARS = 50
+// Line width budget in "narrow character" units. Latin, Cyrillic etc. count
+// as 1 unit; Hangul, kana, Han and full-width forms count as 2, because on the
+// G2 font they are roughly twice as wide (~18-20 px vs ~10 px, measured with
+// @evenrealities/pretext). 50 units keeps a line inside the 572 px text area.
+const MAX_LINE_UNITS = 50
 const NAVIGATION_COOLDOWN_MS = 650
 const BRIDGE_CALL_TIMEOUT_MS = 5000
 
@@ -46,6 +50,7 @@ type LanguageCode =
 	| 'no'
 	| 'zh'
 	| 'ja'
+	| 'ko'
 	| 'pt'
 
 const LANGUAGE_CODES: LanguageCode[] = [
@@ -61,6 +66,7 @@ const LANGUAGE_CODES: LanguageCode[] = [
 	'no',
 	'zh',
 	'ja',
+	'ko',
 	'pt',
 ]
 
@@ -79,6 +85,7 @@ const LANGUAGE_NAMES: Record<LanguageCode, string> = {
 	no: 'Norsk',
 	zh: '中文',
 	ja: '日本語',
+	ko: '한국어',
 	pt: 'Português',
 }
 
@@ -399,6 +406,30 @@ const UI_TEXT: Record<LanguageCode, {
 		source: '出典: jw.org',
 		cancel: 'キャンセル',
 	},
+	ko: {
+		appTitle: 'JW Daily Text',
+		languageLabel: '언어',
+		noDate: '날짜 없음',
+		noTitle: '제목 없음',
+		noContent: '내용 없음',
+		page: '페이지',
+		loading: '일일 성구를 불러오는 중...',
+		bridgeWaiting: 'Even App 브리지를 기다리는 중...',
+		bridgeReady: 'Even App 브리지가 준비되었습니다.',
+		pageCreateResult: '페이지 생성 반환 코드',
+		pageRebuild: '페이지 재구성',
+		pageRebuildAction: '페이지 재구성',
+		textUpdate: '안경 텍스트 업데이트',
+		success: '성공',
+		failed: '실패',
+		pageCount: '총 페이지 수',
+		fetchFailed: '내용을 가져올 수 없습니다.',
+		unknownError: '알 수 없는 오류',
+		apiError: 'API가 오류를 반환했습니다',
+		startFailed: '앱을 시작할 수 없습니다.',
+		source: '출처: jw.org',
+		cancel: '취소',
+	},
 	pt: {
 		appTitle: 'JW Daily Text',
 		languageLabel: 'Idioma',
@@ -667,6 +698,58 @@ function splitLongToken(token: string, maxBytes: number) {
 	return chunks
 }
 
+function isWideCharacter(codePoint: number) {
+	return (
+		(codePoint >= 0x1100 && codePoint <= 0x11ff) || // Hangul Jamo
+		(codePoint >= 0x2e80 && codePoint <= 0x303f) || // CJK radicals, symbols, punctuation
+		(codePoint >= 0x3040 && codePoint <= 0x33ff) || // Kana, compatibility Jamo, CJK compat
+		(codePoint >= 0x3400 && codePoint <= 0x4dbf) || // CJK extension A
+		(codePoint >= 0x4e00 && codePoint <= 0x9fff) || // CJK unified ideographs
+		(codePoint >= 0xa960 && codePoint <= 0xa97f) || // Hangul Jamo extended A
+		(codePoint >= 0xac00 && codePoint <= 0xd7ff) || // Hangul syllables + Jamo extended B
+		(codePoint >= 0xf900 && codePoint <= 0xfaff) || // CJK compatibility ideographs
+		(codePoint >= 0xfe30 && codePoint <= 0xfe4f) || // CJK compatibility forms
+		(codePoint >= 0xff00 && codePoint <= 0xff60) || // Full-width forms
+		(codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
+		codePoint >= 0x20000 // CJK extensions B+
+	)
+}
+
+function displayUnits(text: string) {
+	let units = 0
+
+	for (const character of text) {
+		units += isWideCharacter(character.codePointAt(0) ?? 0) ? 2 : 1
+	}
+
+	return units
+}
+
+function splitByUnits(word: string, maxUnits: number) {
+	const chunks: string[] = []
+	let chunk = ''
+	let chunkUnits = 0
+
+	for (const character of word) {
+		const units = isWideCharacter(character.codePointAt(0) ?? 0) ? 2 : 1
+
+		if (chunkUnits + units > maxUnits && chunk.length > 0) {
+			chunks.push(chunk)
+			chunk = ''
+			chunkUnits = 0
+		}
+
+		chunk += character
+		chunkUnits += units
+	}
+
+	if (chunk.length > 0) {
+		chunks.push(chunk)
+	}
+
+	return chunks
+}
+
 function wrapParagraph(paragraph: string) {
 	const lines: string[] = []
 	let currentLine = ''
@@ -676,23 +759,21 @@ function wrapParagraph(paragraph: string) {
 			continue
 		}
 
-		if (word.length > MAX_LINE_CHARS) {
-			if (currentLine.length > 0) {
-				lines.push(currentLine)
-				currentLine = ''
-			}
-
-			for (let index = 0; index < word.length; index += MAX_LINE_CHARS) {
-				lines.push(word.slice(index, index + MAX_LINE_CHARS))
-			}
-
+		if (displayUnits(word) > MAX_LINE_UNITS) {
+			// Chinese and Japanese have no spaces, so a whole sentence arrives
+			// as one "word". Fill the current line first, then continue in
+			// width-sized chunks.
+			const prefix = currentLine.length > 0 ? `${currentLine} ` : ''
+			const chunks = splitByUnits(`${prefix}${word}`, MAX_LINE_UNITS)
+			lines.push(...chunks.slice(0, -1))
+			currentLine = chunks[chunks.length - 1] ?? ''
 			continue
 		}
 
 		const candidate =
 			currentLine.length === 0 ? word : `${currentLine} ${word}`
 
-		if (candidate.length <= MAX_LINE_CHARS) {
+		if (displayUnits(candidate) <= MAX_LINE_UNITS) {
 			currentLine = candidate
 		} else {
 			lines.push(currentLine)

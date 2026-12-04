@@ -13,5 +13,5 @@
       "whitelist": ["https://ilev.in", "https://www.jw.org"]
     }
   ],
-  "supported_languages": ["en", "de", "fr", "es", "it", "zh", "ja"]
+  "supported_languages": ["en", "de", "fr", "es", "it", "zh", "ja", "ko"]
 }
