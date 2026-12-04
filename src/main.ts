@@ -16,7 +16,7 @@ const API_URL = import.meta.env.DEV
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
 const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
-const APP_VERSION = '0.3.0'
+const APP_VERSION = '0.4.0'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const LANGUAGE_MENU_NAME = 'lang-menu'
