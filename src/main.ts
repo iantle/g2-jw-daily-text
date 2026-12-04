@@ -16,7 +16,10 @@ const API_URL = import.meta.env.DEV
 	: 'https://ilev.in/daily/json.php'
 const LANGUAGE_STORAGE_KEY = 'g2-daily-language'
 const LEGACY_LANGUAGE_STORAGE_KEY = 'language'
-const APP_VERSION = '0.5.3'
+// Read by the dashboard widget (public/widget/manifest.json), which cannot
+// tell the phone's time zone itself, to ask ilev.in for the local day.
+const TIME_ZONE_STORAGE_KEY = 'g2-daily-timezone'
+const APP_VERSION = '0.5.4'
 const CONTAINER_ID = 1
 const CONTAINER_NAME = 'daily'
 const LANGUAGE_MENU_NAME = 'lang-menu'
@@ -540,6 +543,25 @@ async function storeLanguage(language: LanguageCode) {
 		)
 	} catch (error) {
 		console.warn('Could not persist language in Even App storage:', error)
+	}
+}
+
+async function storeTimeZone() {
+	const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+	if (!timeZone) {
+		return
+	}
+
+	try {
+		const bridge = await getBridge()
+		await withBridgeTimeout(
+			bridge.setLocalStorage(TIME_ZONE_STORAGE_KEY, timeZone),
+			'setLocalStorage',
+			false,
+		)
+	} catch (error) {
+		console.warn('Could not persist time zone in Even App storage:', error)
 	}
 }
 
@@ -1520,6 +1542,7 @@ async function main() {
 	}
 
 	await loadDaily(selectedLanguage, false)
+	await storeTimeZone()
 }
 
 main().catch((error) => {

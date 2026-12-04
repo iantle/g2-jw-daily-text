@@ -22,16 +22,26 @@
         "pt",
         "ko"
       ]
+    },
+    "tz": {
+      "type": "string",
+      "source": {
+        "localStorage": "g2-daily-timezone"
+      },
+      "maxLength": 64
     }
   },
   "data": {
-    "interval": 3600,
+    "interval": 900,
     "endpoint": "https://ilev.in/daily/json.php",
     "request": {
       "method": "GET",
       "query": {
         "lang": {
           "from": "config.lang"
+        },
+        "tz": {
+          "from": "config.tz"
         }
       }
     },
@@ -43,7 +53,8 @@
   },
   "defaultData": {
     "config": {
-      "lang": "en"
+      "lang": "en",
+      "tz": "Europe/Helsinki"
     },
     "response": {
       "date": "Daily Text",

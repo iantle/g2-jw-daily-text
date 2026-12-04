@@ -116,9 +116,11 @@ taytyy saada sallimaan selaimesta tehty haku.
 Kansiossa `public/widget/` on G2:n dashboard-widget, jonka Vite kopioi
 kansioon `dist/widget/` ja `evenhub pack` paketoi `.ehpk`-tiedostoon.
 
-- `manifest.json`: widget hakee tunnin valein osoitteesta
+- `manifest.json`: widget hakee 15 minuutin valein osoitteesta
   `https://ilev.in/daily/json.php` ja kayttaa kielta, jonka kayttaja on
   valinnut sovelluksessa (`g2-daily-language`). Oletuskieli on englanti.
+  Sovellus tallentaa puhelimen aikavyohykkeen (`g2-daily-timezone`), ja widget
+  lahettaa sen `tz`-parametrina, jotta palvelin palauttaa paikallisen paivan.
 - `layout.json`: kortti (352 x 288) nayttaa paivamaaran ja paivan jakeen,
   laajennettu nakyma (576 x 288) lisaksi lyhennetyn selitystekstin
   (`bodyShort`, noin 220 merkkia). Widgetit eivat viela tue vieritysta.
