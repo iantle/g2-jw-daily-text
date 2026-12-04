@@ -110,3 +110,23 @@ joten simulaattori ja QR-sideload toimivat paikallisen dev-palvelimen kautta.
 Paketoitu `.ehpk` ei sisalla Viten dev-proxya. Jos haluat julkaistavan version,
 tarvitaan pieni oma proxy-palvelin tai `ilev.in`-palvelimen CORS-headerit
 taytyy saada sallimaan selaimesta tehty haku.
+
+## Dashboard-widget (kokeellinen)
+
+Kansiossa `public/widget/` on G2:n dashboard-widget, jonka Vite kopioi
+kansioon `dist/widget/` ja `evenhub pack` paketoi `.ehpk`-tiedostoon.
+
+- `manifest.json`: widget hakee tunnin valein osoitteesta
+  `https://ilev.in/daily/json.php` ja kayttaa kielta, jonka kayttaja on
+  valinnut sovelluksessa (`g2-daily-language`). Oletuskieli on englanti.
+- `layout.json`: kortti (352 x 288) nayttaa paivamaaran ja paivan jakeen,
+  laajennettu nakyma (576 x 288) lisaksi selitystekstin alun.
+
+Widgetin rakenne ei ole viela Even Hubin dokumentaatiossa. Se on paatelty
+`evenhub-cli` 0.3.1:n paketointitarkistuksista, joten paketointiin tarvitaan
+vahintaan tama versio:
+
+```powershell
+npm install -g @evenrealities/evenhub-cli@latest
+npm run pack
+```

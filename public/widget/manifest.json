@@ -1,0 +1,38 @@
+{
+  "layout": "layout.json",
+  "config": {
+    "lang": {
+      "type": "string",
+      "source": { "localStorage": "g2-daily-language" },
+      "enum": ["en", "fi", "ru", "es", "it", "fr", "de", "nl", "sv", "no", "zh", "ja", "pt", "ko"]
+    }
+  },
+  "data": {
+    "interval": 3600,
+    "endpoint": "https://ilev.in/daily/json.php",
+    "request": {
+      "method": "GET",
+      "query": {
+        "lang": { "from": "config.lang" }
+      }
+    },
+    "responseMap": {
+      "date": "$.date",
+      "title": "$.title",
+      "body": "$.bodyNB"
+    }
+  },
+  "defaultData": {
+    "config": { "lang": "en" },
+    "response": {
+      "date": "Daily Text",
+      "title": "Loading today's text…",
+      "body": ""
+    }
+  },
+  "bindings": {
+    "date": { "from": "data.date" },
+    "title": { "from": "data.title" },
+    "body": { "from": "data.body" }
+  }
+}
