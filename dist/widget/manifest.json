@@ -38,7 +38,7 @@
     "responseMap": {
       "date": "$.date",
       "title": "$.title",
-      "body": "$.bodyNB"
+      "body": "$.bodyShort"
     }
   },
   "defaultData": {
@@ -48,7 +48,7 @@
     "response": {
       "date": "Daily Text",
       "title": "Loading today's text…",
-      "bodyNB": "Today's commentary appears here."
+      "bodyShort": "Today's commentary appears here."
     }
   },
   "bindings": {

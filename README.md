@@ -120,7 +120,8 @@ kansioon `dist/widget/` ja `evenhub pack` paketoi `.ehpk`-tiedostoon.
   `https://ilev.in/daily/json.php` ja kayttaa kielta, jonka kayttaja on
   valinnut sovelluksessa (`g2-daily-language`). Oletuskieli on englanti.
 - `layout.json`: kortti (352 x 288) nayttaa paivamaaran ja paivan jakeen,
-  laajennettu nakyma (576 x 288) lisaksi selitystekstin alun.
+  laajennettu nakyma (576 x 288) lisaksi lyhennetyn selitystekstin
+  (`bodyShort`, noin 220 merkkia). Widgetit eivat viela tue vieritysta.
 
 Widgetin rakenne ei ole viela Even Hubin dokumentaatiossa. Se on paatelty
 `evenhub-cli` 0.3.1:n paketointitarkistuksista, joten paketointiin tarvitaan

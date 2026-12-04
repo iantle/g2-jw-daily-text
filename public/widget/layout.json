@@ -2,16 +2,61 @@
   "card": {
     "containerTotalNum": 2,
     "textObject": [
-      { "containerID": 1, "containerName": "date", "xPosition": 16, "yPosition": 12, "width": 320, "height": 36, "paddingLength": 0, "isEventCapture": 0, "textColor": 2 },
-      { "containerID": 2, "containerName": "title", "xPosition": 16, "yPosition": 52, "width": 320, "height": 224, "paddingLength": 0, "isEventCapture": 0, "textColor": 4 }
+      {
+        "containerID": 1,
+        "containerName": "date",
+        "xPosition": 16,
+        "yPosition": 12,
+        "width": 320,
+        "height": 36,
+        "paddingLength": 0,
+        "isEventCapture": 0
+      },
+      {
+        "containerID": 2,
+        "containerName": "title",
+        "xPosition": 16,
+        "yPosition": 52,
+        "width": 320,
+        "height": 224,
+        "paddingLength": 0,
+        "isEventCapture": 0
+      }
     ]
   },
   "expanded": {
     "containerTotalNum": 3,
     "textObject": [
-      { "containerID": 1, "containerName": "date", "xPosition": 20, "yPosition": 8, "width": 536, "height": 32, "paddingLength": 0, "isEventCapture": 0, "textColor": 2 },
-      { "containerID": 2, "containerName": "title", "xPosition": 20, "yPosition": 40, "width": 536, "height": 96, "paddingLength": 0, "isEventCapture": 0, "textColor": 4 },
-      { "containerID": 3, "containerName": "body", "xPosition": 20, "yPosition": 140, "width": 536, "height": 140, "paddingLength": 0, "isEventCapture": 1, "textColor": 2 }
+      {
+        "containerID": 1,
+        "containerName": "date",
+        "xPosition": 20,
+        "yPosition": 8,
+        "width": 536,
+        "height": 32,
+        "paddingLength": 0,
+        "isEventCapture": 0
+      },
+      {
+        "containerID": 2,
+        "containerName": "title",
+        "xPosition": 20,
+        "yPosition": 40,
+        "width": 536,
+        "height": 96,
+        "paddingLength": 0,
+        "isEventCapture": 0
+      },
+      {
+        "containerID": 3,
+        "containerName": "body",
+        "xPosition": 20,
+        "yPosition": 140,
+        "width": 536,
+        "height": 140,
+        "paddingLength": 0,
+        "isEventCapture": 1
+      }
     ]
   }
 }
