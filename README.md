@@ -7,7 +7,7 @@ Pieni Even Realities G2 -testisovellus, joka hakee tiedot osoitteesta
 - `title`
 - `body`
 
-Sovellus tukee 13 kielta: en, fi, ru, es, it, fr, de, nl, sv, no, zh, ja
+Sovellus tukee 14 kielta: en, fi, ru, es, it, fr, de, nl, sv, no, zh, ja, ko
 ja pt. Sama kielivalinta vaihtaa seka sovelluksen kayttoliittyman etta
 JSON-haun `lang`-parametrin. Valinta muistetaan selaimen `localStorage`ssa.
 Lasien kielivalikon alimmaisena on peruutusvalinta, joka palaa takaisin
