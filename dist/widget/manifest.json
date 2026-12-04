@@ -48,7 +48,7 @@
     "response": {
       "date": "Daily Text",
       "title": "Loading today's text…",
-      "body": "Today's commentary appears here."
+      "bodyNB": "Today's commentary appears here."
     }
   },
   "bindings": {
