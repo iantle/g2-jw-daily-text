@@ -1,0 +1,76 @@
+{
+  "layout": "layout.json",
+  "config": {
+    "lang": {
+      "type": "string",
+      "source": {
+        "localStorage": "g2-daily-language"
+      },
+      "enum": [
+        "en",
+        "fi",
+        "ru",
+        "es",
+        "it",
+        "fr",
+        "de",
+        "nl",
+        "sv",
+        "no",
+        "zh",
+        "ja",
+        "pt",
+        "ko"
+      ]
+    },
+    "tz": {
+      "type": "string",
+      "source": {
+        "localStorage": "g2-daily-timezone"
+      },
+      "maxLength": 64
+    }
+  },
+  "data": {
+    "interval": 900,
+    "endpoint": "https://ilev.in/daily/json.php",
+    "request": {
+      "method": "GET",
+      "query": {
+        "lang": {
+          "from": "config.lang"
+        },
+        "tz": {
+          "from": "config.tz"
+        }
+      }
+    },
+    "responseMap": {
+      "date": "$.date",
+      "title": "$.title",
+      "body": "$.bodyShort"
+    }
+  },
+  "defaultData": {
+    "config": {
+      "lang": "en",
+      "tz": "Europe/Helsinki"
+    },
+    "response": {
+      "date": "Daily Text",
+      "title": "Loading today's text…",
+      "bodyShort": "Today's commentary appears here."
+    }
+  },
+  "bindings": {
+    "date": {
+      "from": "data.date"
+    },
+    "title": {
+      "from": "data.title"
+    },
+    "body": {
+      "from": "data.body"
+    }
+  }
+}
